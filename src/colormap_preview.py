@@ -4,6 +4,9 @@ import altair as alt
 import streamlit as st
 
 
+CACHE_MAX_ENTRIES = 128
+
+
 def render_colormap_row(
     title: str,
     state_key: str,
@@ -128,7 +131,7 @@ def colormap_line_chart(
     x_domain = x_limits or default_x_limits
     y_domain = y_limits or default_y_limits
     records, segment_names, segment_colors = _line_records(
-        colors, smooth, tick_count, x_domain
+        tuple(colors), smooth, tick_count, x_domain
     )
 
     return (
@@ -173,8 +176,9 @@ def colormap_line_chart(
     )
 
 
+@st.cache_data(show_spinner=False, max_entries=CACHE_MAX_ENTRIES)
 def _line_records(
-    colors: list[str],
+    colors: tuple[str, ...],
     smooth: bool,
     tick_count: int,
     x_limits: tuple[float, float],

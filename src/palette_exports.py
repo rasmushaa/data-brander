@@ -6,6 +6,16 @@ import zipfile
 from xml.sax.saxutils import escape
 
 
+APP_ELEMENT_NAMES = {
+    "backgroundColor": "App background",
+    "secondaryBackgroundColor": "Button color",
+    "borderColor": "Line color",
+    "textColor": "Text color",
+    "sidebar.backgroundColor": "Sidebar background",
+    "sidebar.textColor": "Sidebar text color",
+}
+
+
 def export_colormaps_excel(
     app_colors: dict[str, str],
     colormaps: dict[str, list[str]],
@@ -83,33 +93,22 @@ def export_colormaps_json(
 
 def _fieldnames() -> list[str]:
     return [
-        "color_source",
-        "color_group",
-        "color_name",
-        "application_color_hex",
-        "application_color_rgb",
-        "selected_map_color_hex",
-        "selected_map_color_rgb",
-        "gradient_step_1_hex",
-        "gradient_step_1_rgb",
-        "gradient_step_2_hex",
-        "gradient_step_2_rgb",
-        "gradient_step_3_hex",
-        "gradient_step_3_rgb",
-        "gradient_step_4_hex",
-        "gradient_step_4_rgb",
-        "gradient_step_5_hex",
-        "gradient_step_5_rgb",
-        "gradient_step_6_hex",
-        "gradient_step_6_rgb",
-        "gradient_step_7_hex",
-        "gradient_step_7_rgb",
-        "gradient_step_8_hex",
-        "gradient_step_8_rgb",
-        "gradient_step_9_hex",
-        "gradient_step_9_rgb",
-        "gradient_step_10_hex",
-        "gradient_step_10_rgb",
+        "app_element_name",
+        "app_element_rgb",
+        "app_element_hex",
+        "",
+        "sequential_color_rgb",
+        "sequential_color_hex",
+        "",
+        "gradient_color_point_rgb",
+        "gradient_color_point_hex",
+        "gradient_color_step_rgb",
+        "gradient_color_step_hex",
+        "",
+        "divergence_color_point_rgb",
+        "divergence_color_point_hex",
+        "divergence_color_step_rgb",
+        "divergence_color_step_hex",
     ]
 
 
@@ -118,37 +117,82 @@ def _export_rows(
     colormaps: dict[str, list[str]],
     gradient_steps: int,
 ) -> list[dict[str, str]]:
+    sequential_colors = colormaps.get("quantitative", []) or colormaps.get(
+        "sequential", []
+    )
+    gradient_colors = colormaps.get("gradient", [])
+    divergence_colors = colormaps.get("divergence", [])
+    gradient_step_colors = (
+        _gradient_colors(gradient_colors, gradient_steps) if gradient_colors else []
+    )
+    divergence_step_colors = (
+        _gradient_colors(divergence_colors, gradient_steps) if divergence_colors else []
+    )
+    app_color_items = list(app_colors.items())
+    row_count = max(
+        len(app_color_items),
+        len(sequential_colors),
+        len(gradient_colors),
+        len(gradient_step_colors),
+        len(divergence_colors),
+        len(divergence_step_colors),
+    )
     rows = []
 
-    for name, color in app_colors.items():
-        rows.append(
-            _base_row(
-                source="application_theme",
-                group="streamlit_app_colors",
-                name=name,
-                color=color,
-                color_column="application",
-            )
-        )
+    for index in range(row_count):
+        row = {}
 
-    for map_name, colors in colormaps.items():
-        for index, color in enumerate(colors, start=1):
-            rows.append(
-                _base_row(
-                    source="visualization_colormap",
-                    group=map_name,
-                    name=f"{map_name}_selected_color_{index}",
-                    color=color,
-                    color_column="map",
-                )
+        if index < len(app_color_items):
+            name, color = app_color_items[index]
+            row["app_element_name"] = APP_ELEMENT_NAMES.get(name, name)
+            _set_color_columns(
+                row,
+                rgb_field="app_element_rgb",
+                hex_field="app_element_hex",
+                color=color,
             )
-        rows.append(
-            _gradient_row(
-                map_name=map_name,
-                colors=colors,
-                gradient_steps=gradient_steps,
+
+        if index < len(sequential_colors):
+            _set_color_columns(
+                row,
+                rgb_field="sequential_color_rgb",
+                hex_field="sequential_color_hex",
+                color=sequential_colors[index],
             )
-        )
+
+        if index < len(gradient_colors):
+            _set_color_columns(
+                row,
+                rgb_field="gradient_color_point_rgb",
+                hex_field="gradient_color_point_hex",
+                color=gradient_colors[index],
+            )
+
+        if index < len(gradient_step_colors):
+            _set_color_columns(
+                row,
+                rgb_field="gradient_color_step_rgb",
+                hex_field="gradient_color_step_hex",
+                color=gradient_step_colors[index],
+            )
+
+        if index < len(divergence_colors):
+            _set_color_columns(
+                row,
+                rgb_field="divergence_color_point_rgb",
+                hex_field="divergence_color_point_hex",
+                color=divergence_colors[index],
+            )
+
+        if index < len(divergence_step_colors):
+            _set_color_columns(
+                row,
+                rgb_field="divergence_color_step_rgb",
+                hex_field="divergence_color_step_hex",
+                color=divergence_step_colors[index],
+            )
+
+        rows.append(row)
 
     return rows
 
@@ -181,9 +225,8 @@ def _worksheet_xml(fieldnames: list[str], rows: list[dict[str, str]]) -> str:
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
         "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" "
         'topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-        f"<cols>{_column_widths_xml(len(fieldnames))}</cols>"
+        f"<cols>{_column_widths_xml(fieldnames)}</cols>"
         f"<sheetData>{''.join(worksheet_rows)}</sheetData>"
-        f'<autoFilter ref="A1:{_column_letter(len(fieldnames))}{len(rows) + 1}"/>'
         "</worksheet>"
     )
 
@@ -206,10 +249,14 @@ def _sheet_cell(row_index: int, column_index: int, value: str) -> str:
     )
 
 
-def _column_widths_xml(column_count: int) -> str:
+def _column_widths_xml(fieldnames: list[str]) -> str:
+    widths = [
+        4 if fieldname == "" else 28 if fieldname.endswith("_name") else 24
+        for fieldname in fieldnames
+    ]
     return "".join(
-        f'<col min="{index}" max="{index}" width="24" customWidth="1"/>'
-        for index in range(1, column_count + 1)
+        f'<col min="{index}" max="{index}" width="{width}" customWidth="1"/>'
+        for index, width in enumerate(widths, start=1)
     )
 
 
@@ -289,47 +336,14 @@ def _styles_xml() -> str:
     )
 
 
-def _base_row(
-    source: str,
-    group: str,
-    name: str,
+def _set_color_columns(
+    row: dict[str, str],
+    rgb_field: str,
+    hex_field: str,
     color: str,
-    color_column: str,
-) -> dict[str, str]:
-    row = {
-        "color_source": source,
-        "color_group": group,
-        "color_name": name,
-        "application_color_hex": "",
-        "application_color_rgb": "",
-        "selected_map_color_hex": "",
-        "selected_map_color_rgb": "",
-    }
-    if color_column == "application":
-        row["application_color_hex"] = _normalize_hex(color)
-        row["application_color_rgb"] = _rgb_string(color)
-    else:
-        row["selected_map_color_hex"] = _normalize_hex(color)
-        row["selected_map_color_rgb"] = _rgb_string(color)
-    return row
-
-
-def _gradient_row(
-    map_name: str,
-    colors: list[str],
-    gradient_steps: int,
-) -> dict[str, str]:
-    row = _base_row(
-        source="generated_gradient",
-        group=map_name,
-        name=f"{map_name}_10_step_gradient",
-        color=colors[0],
-        color_column="map",
-    )
-    for index, color in enumerate(_gradient_colors(colors, gradient_steps), start=1):
-        row[f"gradient_step_{index}_hex"] = _normalize_hex(color)
-        row[f"gradient_step_{index}_rgb"] = _rgb_string(color)
-    return row
+) -> None:
+    row[rgb_field] = _rgb_string(color)
+    row[hex_field] = _normalize_hex(color)
 
 
 def _gradient_colors(colors: list[str], steps: int) -> list[str]:

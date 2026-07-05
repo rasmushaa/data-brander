@@ -17,6 +17,23 @@ DEFAULT_COLORMAPS = {
     "gradient": ["#f4f6f5", "#52a0e8", "#4473D8", "#1B49AC", "#17377A", "#0F2147"],
     "divergence": ["#1c83e1", "#f4f6f5", "#ff4b4b"],
 }
+CACHE_MAX_ENTRIES = 128
+
+
+@st.cache_data(show_spinner=False, max_entries=CACHE_MAX_ENTRIES)
+def cached_excel_export(
+    app_colors: dict[str, str],
+    colormaps: dict[str, list[str]],
+) -> bytes:
+    return export_colormaps_excel(app_colors, colormaps)
+
+
+@st.cache_data(show_spinner=False, max_entries=CACHE_MAX_ENTRIES)
+def cached_json_export(
+    app_colors: dict[str, str],
+    colormaps: dict[str, list[str]],
+) -> str:
+    return export_colormaps_json(app_colors, colormaps)
 
 
 st.set_page_config(layout="wide")
@@ -49,13 +66,13 @@ with st.container():
     with export_col.container(horizontal=True, horizontal_alignment="right"):
         st.download_button(
             "Download Excel",
-            export_colormaps_excel(colors, current_colormaps),
+            cached_excel_export(colors, current_colormaps),
             file_name="data_branding_colors.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
         st.download_button(
             "Download JSON",
-            export_colormaps_json(colors, current_colormaps),
+            cached_json_export(colors, current_colormaps),
             file_name="data_branding_colors.json",
             mime="application/json",
         )
